@@ -43,6 +43,17 @@ var callSpeedtest = rpc.declare({
 	expect: { '': {} }
 });
 
+// Prefer the userspace ABI. Kernel names such as armv8l do not imply ARM64.
+function detectOoklaArch(pkg, kernel) {
+	const arch = String(pkg || kernel || '').toLowerCase();
+	if (/^(aarch64|arm64)(_|$)/.test(arch)) return 'aarch64';
+	if (/^(x86_64|amd64)(_|$)/.test(arch)) return 'x86_64';
+	if (/^(i[3-6]86|x86)(_|$)/.test(arch)) return 'i386';
+	if (/^armhf(_|$)/.test(arch) || /^arm_.*(vfp|neon)/.test(arch)) return 'armhf';
+	if (/^armel(_|$)/.test(arch) || /^arm_.*softfloat/.test(arch)) return 'armel';
+	return '';
+}
+
 function getServerList() {
 	if (!this.serverList) {
 		this.serverList = callListServers().then((reply) => {
@@ -252,12 +263,13 @@ return view.extend({
 		o = s.option(form.ListValue, 'iface', _('测速出口'));
 		o.value('', _('自动（默认路由）'));
 		uci.sections('network', 'interface').forEach(function(sec) {
-			if (/^wan[0-9]*$/.test(sec['.name']) && !/6$/.test(sec['.name']))
+			if (sec['.name'] !== 'loopback' && /^[A-Za-z0-9_]+$/.test(sec['.name']) &&
+				!['dhcpv6', '6in4', '6to4', '6rd'].includes(sec.proto))
 				o.value(sec['.name'], sec['.name']);
 		});
 		o.default = '';
 		o.rmempty = false;
-		o.description = _('测速走哪个 WAN；选「自动」走系统默认路由。');
+		o.description = _('选择上网接口。选「自动」时使用系统默认路由。');
 
 		o = s.option(form.Button, '_start', _('启动测试'));
 		o.inputtitle = _('启动测试');
@@ -337,28 +349,30 @@ return view.extend({
 		o.depends('proxy_enabled', '1');
 
 
-		const archMap = {
-			'aarch64': 'aarch64', 'x86_64': 'x86_64', 'i386': 'i386', 'i686': 'i386',
-			'armv7l': 'armhf', 'armv6l': 'armel', 'armv8l': 'aarch64'
-		};
-		const detectedArch = archMap[sysarch] || 'aarch64';
+		const pkgArch = (data[5] && data[5].package_arch) || '';
+		const detectedArch = detectOoklaArch(pkgArch, sysarch);
 
 		o = s.option(form.ListValue, '_arch', _('系统架构'));
+		if (!detectedArch) o.value('', _('请手动选择兼容架构'));
 		o.value('i386');
 		o.value('x86_64');
 		o.value('armel');
 		o.value('armhf');
 		o.value('aarch64');
 		o.default = detectedArch;
-		o.description = _('自动识别：当前系统为 %s').format(sysarch || 'unknown') + (detectedArch === 'aarch64' ? _('。ARM64 按需下载 Ookla 1.2.0.84（2.42 MiB），安装前校验 SHA256。') : '');
+		o.description = _('系统架构 %s').format(pkgArch || sysarch || 'unknown') +
+			(!detectedArch ? _('。无法确认兼容的 Ookla 客户端，请核对架构和浮点 ABI 后再选。网页测速和 iperf3 仍可使用。') : '') + (detectedArch === 'aarch64' ? _('。ARM64 按需下载 Ookla 1.2.0.84（2.42 MiB），安装前校验 SHA256。') : '');
 		o.write = function() {};
 
 		o = s.option(form.Button, '_download', _('下载 Ookla® SpeedTest-CLI'));
 		o.inputtitle = _('下载');
 		o.inputstyle = 'apply';
 		o.onclick = function(ev, section_id) {
-			const arch=this.section.getOption('_arch').formvalue(section_id);
-			//console.log(arch);
+			const arch = this.section.getOption('_arch').formvalue(section_id);
+			if (!arch) {
+				ui.addNotification(null, E('p', _('请先选择兼容的 Ookla 架构。')), 'warning');
+				return Promise.resolve();
+			}
 			return callDownloadOokla(arch).then((res) => {
 					if (res.result === true)
 						ui.addNotification(null, E('p', _('下载成功')));
