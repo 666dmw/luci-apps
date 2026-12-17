@@ -1,0 +1,29 @@
+#!/bin/sh
+# /usr/bin/xlnetacc-srcrule
+#
+PRIO=200
+state=/var/run/xlnetacc.route
+
+network=$(uci -q get xlnetacc.general.network)
+
+cleanup() {
+	if [ -f "$state" ]; then
+		read -r src table < "$state"
+		ip rule del priority "$PRIO" from "$src" lookup "$table" 2>/dev/null
+		rm -f "$state"
+	fi
+}
+
+[ "$1" = "--clean" ] && { cleanup; exit 0; }
+[ -z "$network" ] && exit 0
+
+st=$(ubus call network.interface."$network" status 2>/dev/null)
+[ -z "$st" ] && exit 0
+
+ip=$(printf '%s' "$st" | jsonfilter -e '@["ipv4-address"][0].address')
+dev=$(printf '%s' "$st" | jsonfilter -e '@.l3_device')
+[ -n "$ip" ] && [ -n "$dev" ] || exit 0
+tbl=$(ip -4 route show table all | awk -v dev="$dev" '$1=="default" {for(i=2;i<NF;i++){if($i=="dev" && $(i+1)==dev) ok=1;if($i=="table") t=$(i+1)} if(ok && t~/^[0-9]+$/){print t;exit} ok=0;t=""}')
+[ -n "$tbl" ] || exit 1
+cleanup
+ip rule add priority "$PRIO" from "$ip" lookup "$tbl" && echo "$ip $tbl" > "$state"
