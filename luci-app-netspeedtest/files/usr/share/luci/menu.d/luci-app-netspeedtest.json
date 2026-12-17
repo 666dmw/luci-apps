@@ -1,0 +1,41 @@
+{
+  "admin/network/netspeedtest": {
+    "title": "网速测试",
+    "order": 55,
+    "action": {
+      "type": "firstchild"
+    },
+    "depends": {
+      "acl": [
+        "luci-app-netspeedtest"
+      ],
+      "uci": {
+        "netspeedtest": true
+      }
+    }
+  },
+  "admin/network/netspeedtest/iperf3": {
+    "title": "iperf3 服务器",
+    "order": 1,
+    "action": {
+      "type": "view",
+      "path": "netspeedtest/iperf3"
+    }
+  },
+  "admin/network/netspeedtest/speedtest": {
+    "title": "路由端测速",
+    "order": 4,
+    "action": {
+      "type": "view",
+      "path": "netspeedtest/speedtest"
+    }
+  },
+  "admin/network/netspeedtest/webspeedtest": {
+    "title": "客户端测速",
+    "order": 5,
+    "action": {
+      "type": "view",
+      "path": "netspeedtest/webspeedtest"
+    }
+  }
+}

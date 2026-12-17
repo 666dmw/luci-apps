@@ -1,0 +1,45 @@
+#!/bin/sh
+# Allow a two-minute outage and use the existing local source-routing helper.
+/etc/init.d/xlnetacc enabled || exit 0
+[ "$(uci -q get xlnetacc.general.enabled)" = 1 ] || exit 0
+[ "$INTERFACE" = "$(uci -q get xlnetacc.general.network)" ] || exit 0
+dir=/var/run/xlnetacc-link
+umask 077
+mkdir -p "$dir" || exit 1
+case "$ACTION" in
+ ifup)
+  rm -f "$dir/down"
+  address=$(ubus call "network.interface.$INTERFACE" status 2>/dev/null | jsonfilter -e '@["ipv4-address"][0].address')
+  [ -n "$address" ] || exit 0
+  old=$(cat "$dir/address" 2>/dev/null)
+  printf '%s\n' "$address" > "$dir/address"
+  if [ "$INTERFACE" = wan2 ] && [ -x /usr/bin/xlnetacc-srcrule ]; then
+    /usr/bin/xlnetacc-srcrule || logger -t xlnetacc "电信源地址规则更新失败"
+  fi
+  if pgrep -f "[x]lnetacc[.]sh --start" >/dev/null 2>&1; then
+    [ -n "$old" ] && [ "$address" != "$old" ] || exit 0
+    /etc/init.d/xlnetacc restart
+  else
+    # A brief interface bounce must not submit another login during manual verification.
+    pending=/var/state/xlnetacc_down_state
+    [ "$(uci -q get xlnetacc.general.down_acc)" = 1 ] || pending=/var/state/xlnetacc_up_state
+    grep -qF "需要手动登录并输入验证码" "$pending" 2>/dev/null && exit 0
+    /etc/init.d/xlnetacc start
+  fi
+  ;;
+ ifdown)
+  stamp="$(cut -d' ' -f1 /proc/uptime)-$$"
+  printf '%s\n' "$stamp" > "$dir/down"
+  (
+    sleep 120
+    [ "$(cat "$dir/down" 2>/dev/null)" = "$stamp" ] || exit 0
+    [ "$INTERFACE" = "$(uci -q get xlnetacc.general.network)" ] || exit 0
+    up=$(ubus call "network.interface.$INTERFACE" status 2>/dev/null | jsonfilter -e '@.up')
+    [ "$up" = false ] || exit 0
+    [ "$(uci -q get xlnetacc.general.enabled)" = 1 ] || exit 0
+    [ "$(cat "$dir/down" 2>/dev/null)" = "$stamp" ] || exit 0
+    /etc/init.d/xlnetacc stop
+  ) </dev/null >/dev/null 2>&1 &
+  ;;
+esac
+exit 0

@@ -1,0 +1,61 @@
+<% css = [[
+	#log_text {
+		padding: 10px;
+		text-align: left;
+		height: 500px;
+		overflow: auto;
+	}
+	#log_text pre {
+		white-space: pre-wrap;
+		overflow-wrap: anywhere;
+		margin: 0;
+	}
+	#log_text .description {
+		color: #ffffff;
+		background-color: #0099ff;
+	}
+]]
+%>
+
+<%+header%>
+
+<div class="cbi-map">
+	<h2 name="content">迅雷快鸟 - 日志</h2>
+	<fieldset class="cbi-section">
+		<fieldset class="cbi-section-node">
+			<div id="log_text"><img src="<%=resource%>/icons/loading.gif" alt="加载中…" style="vertical-align:middle" />正在获取…</div>
+			<div style="text-align:right"><small>每 5 秒刷新一次</small></div>
+		</fieldset>
+	</fieldset>
+</div>
+
+<script type="text/javascript" src="<%=resource%>/cbi.js"></script>
+<script type="text/javascript">//<![CDATA[
+(function() {
+	var log = document.getElementById('log_text');
+	function section(label, lines) {
+		var box = document.createElement('pre');
+		var head = document.createElement('strong');
+		head.className = 'description';
+		head.textContent = label;
+		box.appendChild(head);
+		box.appendChild(document.createTextNode('\n' + (lines || '无日志') + '\n\n'));
+		log.appendChild(box);
+	}
+	XHR.poll(5, '<%=luci.dispatcher.build_url("admin", "services", "xlnetacc", "logdata")%>', null, function(x, data) {
+		if (!log) return;
+		var offset = log.scrollTop;
+		var end = log.scrollHeight > log.clientHeight && log.scrollHeight - offset - log.clientHeight < 12;
+		log.textContent = '';
+		if (!x || x.status !== 200 || !data || typeof data !== 'object') {
+			log.textContent = '获取日志失败';
+			return;
+		}
+		section('系统日志',data.syslog);
+		section('插件日志',data.client);
+		log.scrollTop = end ? log.scrollHeight : offset;
+	});
+}());
+//]]></script>
+
+<%+footer%>
