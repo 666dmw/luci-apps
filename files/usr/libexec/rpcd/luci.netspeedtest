@@ -1,0 +1,201 @@
+#!/bin/sh
+# Copyright (C) 2023-2026 Anya Lin
+
+. /lib/functions.sh
+. /usr/share/libubox/jshn.sh
+
+# uci
+CONFIG_NAME='netspeedtest'
+NAMEDDSECTION='config'
+
+# netspeedtest
+OOKLA_SPEEDTEST='/usr/libexec/netspeedtest/speedtest'
+SPEEDTEST_RESULT='/tmp/speedtest_result'
+
+# Used only by the optional LuCI server picker.
+SPEEDTEST_SERVERS_URL="https://www.speedtest.net/api/js/servers"
+SPEEDTEST_SERVERS_ALTERNATIVEURL="https://www.speedtest.net/speedtest-servers-static.php"
+SPEEDTEST_SERVERS_ANDROID="https://www.speedtest.net/api/android/config.php"
+SPEEDTEST_SERVERS_IOS="https://www.speedtest.net/api/ios-config.php"
+
+ookla_verify() {
+	[ -x "$OOKLA_SPEEDTEST" ]
+	return $?
+}
+
+configure_proxy() {
+	local protocol server
+
+	if [ "$(uci -q get "$CONFIG_NAME.$NAMEDDSECTION.proxy_enabled")" = "1" ]; then
+		protocol=$(uci -q get "$CONFIG_NAME.$NAMEDDSECTION.proxy_protocol")
+		server=$(uci -q get "$CONFIG_NAME.$NAMEDDSECTION.proxy_server")
+		[ -n "$protocol" -a -n "$server" ] && export ALL_PROXY="$protocol://$server" || true
+	fi
+}
+
+list_servers() {
+	local server_list
+
+	configure_proxy
+	server_list="$(curl --connect-timeout 5 --max-time 15 --retry 2 -fsSL "$SPEEDTEST_SERVERS_URL" 2>/dev/null)"
+	if [ -z "$server_list" ] || ! printf '%s' "$server_list" | jsonfilter -qe '@[0].id' >/dev/null 2>&1; then
+		json_init
+		json_add_boolean "result" 0
+		json_add_string "error" 'Unable to retrieve the server list'
+		json_dump
+		return 0
+	fi
+
+	printf '{"result":true,"servers":%s}\n' "$server_list"
+}
+
+# func [args...]
+speedtest() {
+	configure_proxy
+	echo "Testing" > "$SPEEDTEST_RESULT"
+	local extra=
+	[ -n "$IFACE_DEV" ] && extra="--interface=$IFACE_DEV"
+	result=$($OOKLA_SPEEDTEST --accept-gdpr --accept-license --progress=no $extra "$@" | grep 'Result URL' | awk '{print $NF}')
+	[ -n "$result" ] && echo "$result" > "$SPEEDTEST_RESULT" || echo "Test failed" > "$SPEEDTEST_RESULT"
+}
+
+case "$1" in
+	list)
+		json_init
+
+		json_add_object "download_ookla"
+		json_add_string "arch"
+		json_close_object
+
+		json_add_object "ookla_verify"
+		json_close_object
+
+		json_add_object "list_servers"
+		json_close_object
+
+		json_add_object "system_arch"
+		json_close_object
+
+		json_add_object "speedtest"
+		json_add_string "server_id"
+		json_add_string "iface"
+		json_close_object
+
+		json_dump
+		;;
+	call)
+		case "$2" in
+			download_ookla)
+				read -t 1 -r input
+				ARCH=$(echo "$input" | jsonfilter -qe '@.arch')
+
+				if ! printf "%s" "$ARCH" | grep -Eq "^(aarch64|x86_64|i386|armel|armhf)$"; then
+					json_init
+					json_add_boolean "result" 0
+					json_add_string "error" 'illegal arch'
+					json_dump
+					exit
+				fi
+
+				configure_proxy
+
+				UA='Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.0.0 		Safari/537.36'
+
+				# The SR1010 uses the same ARM64 build as RE-SS-01.
+				sha=
+				if [ "$ARCH" = aarch64 ]; then
+					url='https://install.speedtest.net/app/cli/ookla-speedtest-1.2.0-linux-aarch64.tgz'
+					sha='d99fa13293f658b53eaa79fe81f4b210db39fdfc1e9698f33da3f234a6008df7'
+				else
+					url=$( \
+						curl --connect-timeout 10 --retry 3 -sSL 'https://www.speedtest.net/apps/cli' \
+						--user-agent "$UA" \
+						| grep "Download for Linux" \
+						| sed 's|<|\n<|g' \
+						| sed -n '/Download for Linux/,/<\/div>/p' \
+						| sed -En "s|.*<a href=\"([^\"]+)\">${ARCH}|\1|p" \
+					)
+				fi
+				failed() {
+					json_init
+					json_add_boolean result 0
+					json_add_string error "$1"
+					json_dump
+					exit 0
+				}
+				case "$url" in https://*) ;; *) failed '无法获取下载地址' ;; esac
+				tmp=$(mktemp -d) || failed '无法创建临时目录'
+				stage=
+				trap 'rm -rf "$tmp"; [ -z "$stage" ] || rm -f "$stage"' EXIT
+				curl -fsSL --proto '=https' --proto-redir '=https' --connect-timeout 12 --max-time 120 \
+					--url "$url" --user-agent "$UA" -o "$tmp/cli.tgz" || failed '下载失败'
+				tar -xzO -f "$tmp/cli.tgz" speedtest > "$tmp/cli" || failed '解压失败'
+				test -s "$tmp/cli" || failed '文件为空'
+				if [ -n "$sha" ]; then
+					got=$(sha256sum "$tmp/cli") || failed '无法计算 SHA256'
+					[ "${got%% *}" = "$sha" ] || failed 'Ookla 1.2.0.84 校验失败，未安装'
+				fi
+				mkdir -p /usr/libexec/netspeedtest || failed '无法创建安装目录'
+				stage=$(mktemp "$OOKLA_SPEEDTEST.XXXXXX") || failed '无法创建安装文件'
+				cp "$tmp/cli" "$stage" && chmod 755 "$stage" && mv -f "$stage" "$OOKLA_SPEEDTEST" || failed '无法保存测速客户端'
+				stage=
+				json_init
+				json_add_boolean result 1
+				json_dump
+				;;
+			ookla_verify)
+				json_init
+				json_add_boolean "result" $(ookla_verify && echo 1 || echo 0)
+				json_dump
+				;;
+			list_servers)
+				list_servers
+				;;
+			system_arch)
+				json_init
+				json_add_string "arch" "$(uname -m)"
+				json_dump
+				;;
+			speedtest)
+				read -t 1 -r input
+				SERVER_ID=$(echo "$input" | jsonfilter -qe '@.server_id' 2>/dev/null)
+				IFACE=$(echo "$input" | jsonfilter -qe '@.iface' 2>/dev/null)
+				IFACE_DEV=
+				[ -n "$IFACE" ] && IFACE_DEV=$(ubus call "network.interface.$IFACE" status 2>/dev/null | jsonfilter -qe '@.l3_device' 2>/dev/null)
+				if [ -n "$IFACE" ] && [ -z "$IFACE_DEV" ]; then
+					echo '{"result":false,"error":"接口未连接"}'
+					exit
+				fi
+				case "$SERVER_ID" in
+					'') ;;
+					0|0*|*[!0-9]*)
+						json_init
+						json_add_boolean "result" 0
+						json_add_string "error" 'Invalid server ID'
+						json_dump
+						exit
+						;;
+				esac
+
+				if pgrep -f "$OOKLA_SPEEDTEST" >/dev/null; then
+					json_init
+					json_add_boolean "result" 0
+					json_add_string "error" 'Speedtest is underway'
+					json_dump
+					exit
+				fi
+
+				# Omit --server-id to let Ookla select the server automatically.
+				if [ -n "$SERVER_ID" ]; then
+					speedtest --server-id="$SERVER_ID" &
+				else
+					speedtest &
+				fi
+
+				json_init
+				json_add_boolean "result" 1
+				json_dump
+				;;
+		esac
+		;;
+esac
