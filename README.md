@@ -1,6 +1,6 @@
 # luci-app-waninfo
 
-面向 OpenWrt / ImmortalWrt 的双 WAN 插件。在 **网络 → 线路信息** 查看接口地址、下一跳、运营商及公网 IP，分别测量上下行，或切换主备优先级。依赖 mwan3、luci-app-mwan3、curl、CA 证书、jsonfilter 和 rpcd-mod-file。
+本仓库自研的双 WAN 线路管理插件，适配 OpenWrt / ImmortalWrt 的 mwan3。在 **网络 → 线路信息** 查看接口地址、下一跳、运营商及公网 IP，分别测量上下行，或切换主备优先级。依赖 mwan3、luci-app-mwan3、curl、CA 证书、jsonfilter 和 rpcd-mod-file。
 
 ## 设置主备线路
 
