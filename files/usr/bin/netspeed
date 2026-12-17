@@ -1,12 +1,16 @@
 #!/bin/sh
 # /usr/bin/netspeed [接口] [秒数] [线程数] [模式]
 #   模式:
-#     down    只测下行（中科大镜像，多线程下载，约 10 秒）
+#     down    只测下行（Cloudflare，多线程下载，约 10 秒）
 #     up      只测上行（Ookla，约 20 秒）
-#     both    下行用中科大 + 上行用 Ookla（约 30 秒）
-#     fast    下行中科大 + 上行 Cloudflare（约 12 秒，上行不准，仅备用）
+#     both    下行用Cloudflare + 上行用 Ookla（约 30 秒）
+#     fast    下行Cloudflare + 上行 Cloudflare（约 12 秒，上行不准，仅备用）
 #   bg 模式: netspeed bg [接口] [秒数] [线程数] [模式]
 # 输出: 接口<TAB>下行Mbps<TAB>下行MB/s<TAB>上行Mbps<TAB>上行MB/s
+
+iface=$1
+[ "$1" != bg ] || iface=$2
+case "$iface" in *[!A-Za-z0-9_]*|loopback|bg) echo '接口名称无效'; exit 1 ;; esac
 
 if [ "$1" = "bg" ]; then
 	shift
@@ -43,7 +47,7 @@ fi
 TMP=/tmp/netspeed.$$
 rm -f "$TMP".* 2>/dev/null
 
-# ---------- 下行：中科大镜像多线程 ----------
+# ---------- 下行：Cloudflare多线程 ----------
 curl_down() {
 	i=1
 	while [ "$i" -le "$THREADS" ]; do
