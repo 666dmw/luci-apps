@@ -1,12 +1,12 @@
 # LuCI 插件
 
-本仓库收录三个 LuCI 插件，支持整仓编译和单插件引入。
+面向 OpenWrt / ImmortalWrt 的三个通用插件，支持整仓编译和单独引入。各插件独立运行，具体依赖见对应分支的 Makefile。
 
 | 插件 | 原版 | 定制内容 |
 | --- | --- | --- |
-| [迅雷快鸟](https://github.com/666dmw/luci-apps/tree/xlnetacc) | [sensec/luci-app-xlnetacc](https://github.com/sensec/luci-app-xlnetacc) | 基于 [Talesxx 的 PR #26](https://github.com/sensec/luci-app-xlnetacc/pull/26)，增加中文状态页、WAN2 出口规则、断线恢复和提速通知。 |
+| [迅雷快鸟](https://github.com/666dmw/luci-apps/tree/xlnetacc) | [sensec/luci-app-xlnetacc](https://github.com/sensec/luci-app-xlnetacc) | 基于 [Talesxx 的 PR #26](https://github.com/sensec/luci-app-xlnetacc/pull/26)，增加中文状态页、可选源地址路由、断线恢复和提速通知。 |
 | [网速测试](https://github.com/666dmw/luci-apps/tree/netspeedtest) | [muink/luci-app-netspeedtest](https://github.com/muink/luci-app-netspeedtest) | 保留网页测速和 iperf3，路由端测速可选出口和服务器，调整了架构识别和服务器列表。 |
-| [WAN 线路信息](https://github.com/666dmw/luci-apps/tree/waninfo) | SR1010 OP2 本地版本 | 查看双 WAN 线路信息、分线路测速、应用 mwan3 主备方案和切换主线路。 |
+| [WAN 线路信息](https://github.com/666dmw/luci-apps/tree/waninfo) | 原 OP2 线路工具 | 自选两条 IPv4 线路、查看线路信息、分线路测速、应用 mwan3 主备方案和切换主线路。 |
 
 ## 加入编译
 
@@ -23,8 +23,8 @@ make menuconfig
 
 ## 使用说明
 
-- **快鸟** 默认关闭，默认接口为 `wan2`。请按实际线路选择接口。通知需要配置微信推送的 PushPlus 渠道。
-- **测速** 网页测速可直接使用。路由端测速按需下载 Ookla，ARM64 版会校验客户端的 SHA-256。
-- **WAN 线路信息** 依赖 mwan3。请先建立 `wan` 和 `wan2` 接口并设置不同的跃点数。点击应用主备方案会替换 `/etc/config/mwan3` 并重启服务，首次应用前会备份到 `/etc/mwan3.pre-sr1010`。已有自定义策略时请另行备份。
+- **快鸟** 依赖 `luci-compat`，默认关闭，独立管理快鸟和通知服务。首次安装优先选择 `wan2`，仅有 `wan` 时选用 `wan`。自定义接口可手选。保留验证码登录、短时断线恢复及源地址路由。提速和验证码通知需另配微信推送的 PushPlus 渠道。
+- **网速测试** 网页测速和 iperf3 可独立使用。路由端按需下载 Ookla，支持自定义出口。优先按固件软件包架构选择客户端，无法确认时请手动选择。ARM64 客户端安装前校验 SHA-256。
+- **WAN 线路信息** 依赖 mwan3 和 luci-app-mwan3。原有 `wan` 和 `wan2` 方案可继续使用。自定义接口请先设置不同跃点数，再选择 WAN1 与 WAN2。**确认应用主备方案会替换 `/etc/config/mwan3` 并重启服务**。首次应用备份到 `/etc/mwan3.pre-waninfo`，请另行保存自定义策略。切换主备只交换成员优先级。
 
 快鸟沿用 [GPL v2](luci-app-xlnetacc/LICENSE)，测速沿用 [MIT](luci-app-netspeedtest/LICENSE)。

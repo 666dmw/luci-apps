@@ -2,6 +2,13 @@
 'require view';
 'require fs';
 'require ui';
+'require rpc';
+
+var listInterfaces = rpc.declare({
+	object: 'network.interface',
+	method: 'dump',
+	expect: { interface: [] }
+});
 
 // Ookla 测速耗时较长，放宽 RPC 超时
 if (typeof L !== 'undefined') { L.env.rpctimeout = 180; }
@@ -11,17 +18,50 @@ var TAB = String.fromCharCode(9);
 
 return view.extend({
 	load: function() {
-		return fs.exec('/usr/bin/waninfo').then(function(r) {
-			return (r && r.stdout) ? r.stdout : '';
-		}).catch(function() {
-			return '';
-		});
+		return Promise.all([
+			L.resolveDefault(fs.exec('/usr/bin/waninfo'), {}),
+			L.resolveDefault(listInterfaces(), [])
+		]);
 	},
 
-	render: function(raw) {
-		var rows = (raw || '').split(NL)
-			.filter(function(l) { return l.length > 0; })
-			.map(function(l) { return l.split(TAB); });
+	render: function(data) {
+		var rows = (data[0].stdout || '').split(NL)
+			.map(function(l) { return l.split(TAB); })
+			.filter(function(f) { return f.length >= 8; });
+		var first = rows[0] ? rows[0][0] : 'wan';
+		var second = rows[1] ? rows[1][0] : 'wan2';
+		var names = data[1].filter(function(net) {
+			return /^[A-Za-z0-9_]+$/.test(net.interface || '') &&
+				!['loopback', 'default', 'bg', 'globals', 'wan_m1_w1', 'wan2_m2_w1', 'failover', 'default_rule_v4'].includes(net.interface) &&
+				!['dhcpv6', '6in4', '6to4', '6rd'].includes(net.proto);
+		}).map(function(net) { return net.interface; }).sort();
+
+		function selector(current, label) {
+			var choices = names.slice();
+			if (choices.indexOf(current) < 0) choices.unshift(current);
+			var element = E('select', { 'class': 'cbi-input-select', 'aria-label': label },
+				choices.map(function(name) { return E('option', { value: name }, name); }));
+			element.value = current;
+			return element;
+		}
+
+		var primary = selector(first, 'WAN1');
+		var backup = selector(second, 'WAN2');
+
+		function applyPair() {
+			var a = primary.value;
+			var b = backup.value;
+			if (!a || !b || a === b)
+				return ui.addNotification(null, E('p', {}, '请选择两个不同的接口。'), 'warning');
+			if (!confirm('将用 ' + a + '（主）和 ' + b + '（备）替换当前 mwan3 配置并重启服务。' +
+				'首次应用前会备份至 /etc/mwan3.pre-waninfo。已有自定义策略请先单独备份。继续吗？')) return;
+			return fs.exec('/usr/bin/waninfo', ['apply', a, b]).then(function(r) {
+				if (r.code) return ui.addNotification(null, E('p', {}, r.stdout || '应用失败'), 'error');
+				window.location.reload();
+			}).catch(function(err) {
+				ui.addNotification(null, E('p', {}, '应用失败 ' + err), 'error');
+			});
+		}
 
 		var badge = function(up) {
 			var ok = (up === '在线');
@@ -35,7 +75,7 @@ return view.extend({
 			// f: iface name role up ip gw isp pub
 			return E('tr', { class: 'tr' }, [
 				E('td', { class: 'td' }, [
-					E('strong', {}, f[1]),
+					E('strong', {}, f[1] + ' · ' + f[0]),
 					E('div', { style: 'color:#888;font-size:12px' }, f[2])
 				]),
 				E('td', { class: 'td' }, badge(f[3])),
@@ -56,6 +96,8 @@ return view.extend({
 		};
 
 		var toggle = function() {
+			if (primary.value !== first || backup.value !== second)
+				return ui.addNotification(null, E('p', {}, '所选接口尚未应用，请先应用主备方案或恢复原选择。'), 'warning');
 			if (!confirm('确定切换主备线路？\n\n切换后 mwan3 会重启策略，正在连接会短暂中断。'))
 				return;
 			ui.showModal('切换中', [ E('p', { class: 'spinning' }, '正在交换主备优先级…') ]);
@@ -85,7 +127,8 @@ return view.extend({
 			ui.showModal('测速中', [ E('p', { class: 'spinning' },
 				'正在通过 ' + label + ' ' + title + '（' + how + '），' + wait + '…') ]);
 
-			return fs.exec('/usr/bin/netspeed', [ 'bg', iface, '8', '4', mode ], 15000).then(function() {
+			return fs.exec('/usr/bin/netspeed', [ 'bg', iface, '8', '4', mode ]).then(function(r) {
+				if (r.code) return done(false, r.stdout || '测速启动失败');
 				var tries = 0;
 
 				var check = function() {
@@ -101,7 +144,7 @@ return view.extend({
 						}
 
 						var f = txt.split(String.fromCharCode(9));
-						var hasNum = f.length >= 5 &&
+						var hasNum = f[0] === iface && f.length >= 5 &&
 							!isNaN(parseFloat(f[1])) && !isNaN(parseFloat(f[3])) &&
 							(parseFloat(f[1]) + parseFloat(f[3]) > 0);
 
@@ -148,7 +191,7 @@ return view.extend({
 							E('th', { class: 'th' }, '线路'),
 							E('th', { class: 'th' }, '状态'),
 							E('th', { class: 'th' }, '接口 IP'),
-							E('th', { class: 'th' }, '光猫 LAN'),
+							E('th', { class: 'th' }, '下一跳网关'),
 							E('th', { class: 'th' }, '运营商'),
 							E('th', { class: 'th' }, '公网 IP')
 						])
@@ -156,18 +199,18 @@ return view.extend({
 				]),
 				E('div', { class: 'cbi-section-node' }, [
 					E('p', { style: 'color:#888;font-size:12px' },
-						'默认 WAN1 优先，WAN2 备用。先配置 wan2 并给两条接口设置不同跃点数，再应用主备方案。' +
-						'光猫 LAN 即该线路的下一跳网关。运营商与公网 IP 有 10 分钟缓存。')
+						'线路状态和测速使用表中接口。运营商与公网 IP 缓存 10 分钟。'),
+					E('h3', {}, '配置双 WAN 主备'),
+					E('p', {}, '请先给两个 IPv4 接口设置不同跃点数。应用时 WAN1 优先，WAN2 备用。'),
+					E('label', {}, ['WAN1 ', primary]), ' ',
+					E('label', {}, ['WAN2 ', backup]), ' ',
+					E('button', {
+						class: 'btn cbi-button cbi-button-apply',
+						click: ui.createHandlerFn(this, applyPair)
+					}, '应用主备方案')
 				])
 			]),
 			E('div', { class: 'cbi-page-actions' }, [
-				E('button', {class:'btn cbi-button cbi-button-apply',click:ui.createHandlerFn(this,function(){
-					if(!confirm('将替换当前 mwan3 配置并重启服务。首次应用前会备份至 /etc/mwan3.pre-sr1010。继续吗？')) return;
-					return fs.exec('/usr/bin/waninfo',['apply']).then(function(r){
-						if(r.code) return ui.addNotification(null,E('p',{},r.stdout || '应用失败'));
-						window.location.reload();
-					});
-				})},'应用主备方案'), ' ',
 				E('button', {
 					class: 'btn cbi-button cbi-button-negative',
 					click: ui.createHandlerFn(this, toggle),
@@ -176,22 +219,22 @@ return view.extend({
 				' ',
 				E('button', {
 					class: 'btn cbi-button cbi-button-action',
-					click: ui.createHandlerFn(this, function() { return speedtest('wan', 'WAN1', 'down'); })
+					click: ui.createHandlerFn(this, function() { return speedtest(first, 'WAN1 · ' + first, 'down'); })
 				}, '测下行 WAN1'),
 				' ',
 				E('button', {
 					class: 'btn cbi-button cbi-button-action',
-					click: ui.createHandlerFn(this, function() { return speedtest('wan2', 'WAN2', 'down'); })
+					click: ui.createHandlerFn(this, function() { return speedtest(second, 'WAN2 · ' + second, 'down'); })
 				}, '测下行 WAN2'),
 				' ',
 				E('button', {
 					class: 'btn cbi-button cbi-button-add',
-					click: ui.createHandlerFn(this, function() { return speedtest('wan', 'WAN1', 'up'); })
+					click: ui.createHandlerFn(this, function() { return speedtest(first, 'WAN1 · ' + first, 'up'); })
 				}, '测上行 WAN1'),
 				' ',
 				E('button', {
 					class: 'btn cbi-button cbi-button-add',
-					click: ui.createHandlerFn(this, function() { return speedtest('wan2', 'WAN2', 'up'); })
+					click: ui.createHandlerFn(this, function() { return speedtest(second, 'WAN2 · ' + second, 'up'); })
 				}, '测上行 WAN2'),
 				' ',
 				E('button', {

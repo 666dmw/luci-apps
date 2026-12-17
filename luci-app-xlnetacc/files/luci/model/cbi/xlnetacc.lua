@@ -34,6 +34,13 @@ uci:foreach("network", "interface", function(section)
 	end
 end)
 
+o = s:option(ListValue, "source_rule", "源地址路由", "多 WAN 可按提速接口的 IPv4 地址绑定已有策略路由表。单线一般无需开启。")
+o:value("auto", "自动（wan2 或主备方案的第二个接口）")
+o:value("1", "启用")
+o:value("0", "关闭")
+o.default = "auto"
+o.rmempty = true
+
 o = s:option(Value, "keepalive", "心跳间隔", "5-60 分钟")
 for _, v in ipairs({5, 10, 20, 30, 60}) do
 	o:value(v, v .. " 分钟")
@@ -65,7 +72,7 @@ o.password = true
 local live_options = { keepalive = true, relogin = true, logging = true, verbose = true }
 -- LuCI can submit unchanged checkboxes and the default timeout. Compare them
 -- with the running service's committed settings, outside the pending web form.
-local defaults = { enabled = "0", down_acc = "0", up_acc = "0", timeout = "20" }
+local defaults = { source_rule = "auto", enabled = "0", down_acc = "0", up_acc = "0", timeout = "20" }
 local restart_required = true
 
 m.on_before_commit = function(self)
@@ -91,7 +98,7 @@ m.on_before_commit = function(self)
 end
 
 m.on_after_commit = function(self)
-	luci.sys.call("/etc/init.d/sr1010-apps apply xlnetacc >/dev/null 2>&1")
+	luci.sys.call("/etc/init.d/xlnetacc sync_autostart >/dev/null 2>&1")
 	if self.uci:get("xlnetacc", "general", "enabled") ~= "1" then
 		luci.sys.call("/etc/init.d/xlnetacc stop >/dev/null 2>&1")
 	elseif restart_required then

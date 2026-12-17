@@ -6,6 +6,28 @@ SERVICE_DAEMONIZE=1
 
 NAME=xlnetacc
 
+extra_command "sync_autostart" "Sync startup and notification services with the UCI switch"
+
+# LuCI saves and manual login/logout share this path. Reloading the accelerator
+# is a separate decision so changing a live option does not interrupt a session.
+sync_autostart() {
+	local notify=/etc/init.d/kn-notify
+	if [ "$(uci -q get xlnetacc.general.enabled)" = 1 ]; then
+		enabled || enable || return 1
+		if [ -x "$notify" ]; then
+			"$notify" enabled || "$notify" enable || return 1
+			"$notify" running || "$notify" start
+		fi
+	else
+		disable
+		if [ -x "$notify" ]; then
+			"$notify" disable
+			"$notify" stop
+		fi
+		[ ! -x /usr/bin/xlnetacc-srcrule ] || /usr/bin/xlnetacc-srcrule --clean
+	fi
+}
+
 # 仅枚举 --start 守护进程，避免把 --login/--logout/--captcha 等一次性调用当成服务实例
 daemon_pids() {
 	pgrep -f "${NAME}.sh --start" 2> /dev/null
@@ -28,8 +50,8 @@ start() {
 	( [ $enabled -eq 0 ] || [ $down_acc -eq 0 -a $up_acc -eq 0 ] || [ -z "$username" -o -z "$password" -o -z "$network" ] ) && return 2
 
 	logger -p "daemon.notice" -t "$NAME" "XLNetAcc is starting ..."
-	if [ "$network" = wan2 ] && [ -x /usr/bin/xlnetacc-srcrule ]; then
-		/usr/bin/xlnetacc-srcrule || logger -t xlnetacc "电信源地址规则更新失败"
+	if [ -x /usr/bin/xlnetacc-srcrule ]; then
+		/usr/bin/xlnetacc-srcrule || logger -t xlnetacc "提速接口源地址规则更新失败"
 	fi
 	service_start /usr/bin/${NAME}.sh --start
 }

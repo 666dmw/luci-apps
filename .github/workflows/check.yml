@@ -1,0 +1,25 @@
+name: LuCI plugin checks
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'luci-app-*/**'
+      - 'tests/**'
+      - '.github/workflows/check.yml'
+permissions:
+  contents: read
+jobs:
+  plugins:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Check shell syntax and service behavior
+        run: |
+          set -eo pipefail
+          while read -r file; do
+            bash -n "$file"
+          done < <(git grep -l '^#!/bin/sh' -- 'luci-app-*/files/*')
+          bash tests/router.sh

@@ -15,7 +15,19 @@ cleanup() {
 }
 
 [ "$1" = "--clean" ] && { cleanup; exit 0; }
-[ -z "$network" ] && exit 0
+[ -n "$network" ] || { cleanup; exit 0; }
+
+# Preserve the old wan2 preference, including standalone installs without mwan3.
+case "$(uci -q get xlnetacc.general.source_rule)" in
+	1) ;;
+	0) cleanup; exit 0 ;;
+	*)
+		if [ "$network" != wan2 ] && [ "$network" != "$(uci -q get mwan3.wan2_m2_w1.interface)" ]; then
+			cleanup
+			exit 0
+		fi
+		;;
+esac
 
 st=$(ubus call network.interface."$network" status 2>/dev/null)
 [ -z "$st" ] && exit 0

@@ -1,15 +1,15 @@
 include $(TOPDIR)/rules.mk
 PKG_NAME:=luci-app-waninfo
 PKG_VERSION:=1.0
-PKG_RELEASE:=1
+PKG_RELEASE:=2
 include $(INCLUDE_DIR)/package.mk
 define Package/$(PKG_NAME)
   SECTION:=luci
   CATEGORY:=LuCI
   SUBMENU:=3. Applications
-  TITLE:=SR1010 luci-app-waninfo
+  TITLE:=LuCI dual WAN status and mwan3 failover
   PKGARCH:=all
-  DEPENDS:=+luci-base +mwan3 +luci-app-mwan3 +curl +jsonfilter +rpcd-mod-file
+  DEPENDS:=+luci-base +mwan3 +luci-app-mwan3 +curl +ca-bundle +jsonfilter +rpcd-mod-file
 endef
 define Build/Prepare
 	mkdir -p $(PKG_BUILD_DIR)

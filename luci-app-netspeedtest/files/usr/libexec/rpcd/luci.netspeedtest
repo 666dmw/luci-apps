@@ -101,7 +101,7 @@ case "$1" in
 
 				UA='Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.0.0 		Safari/537.36'
 
-				# The SR1010 uses the same ARM64 build as RE-SS-01.
+				# The pinned ARM64 binary has a known checksum.
 				sha=
 				if [ "$ARCH" = aarch64 ]; then
 					url='https://install.speedtest.net/app/cli/ookla-speedtest-1.2.0-linux-aarch64.tgz'
@@ -154,6 +154,9 @@ case "$1" in
 			system_arch)
 				json_init
 				json_add_string "arch" "$(uname -m)"
+				# A 64-bit kernel may be running a 32-bit userspace.
+				pkg_arch=$([ -r /etc/openwrt_release ] && . /etc/openwrt_release && printf '%s' "$DISTRIB_ARCH")
+				json_add_string "package_arch" "$pkg_arch"
 				json_dump
 				;;
 			speedtest)

@@ -13,8 +13,8 @@ case "$ACTION" in
   [ -n "$address" ] || exit 0
   old=$(cat "$dir/address" 2>/dev/null)
   printf '%s\n' "$address" > "$dir/address"
-  if [ "$INTERFACE" = wan2 ] && [ -x /usr/bin/xlnetacc-srcrule ]; then
-    /usr/bin/xlnetacc-srcrule || logger -t xlnetacc "电信源地址规则更新失败"
+  if [ -x /usr/bin/xlnetacc-srcrule ]; then
+    /usr/bin/xlnetacc-srcrule || logger -t xlnetacc "提速接口源地址规则更新失败"
   fi
   if pgrep -f "[x]lnetacc[.]sh --start" >/dev/null 2>&1; then
     [ -n "$old" ] && [ "$address" != "$old" ] || exit 0

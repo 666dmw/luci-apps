@@ -7,6 +7,11 @@ if [ -f /tmp/xlnetacc.config.keep ]; then
 elif [ ! -f /etc/config/xlnetacc ]; then
 	cp /usr/share/luci-app-xlnetacc/xlnetacc.default /etc/config/xlnetacc
 	chmod 600 /etc/config/xlnetacc
+	# Only choose a fallback on a new installation. Keep saved interface names.
+	if [ "$(uci -q get network.wan2)" != interface ] && [ "$(uci -q get network.wan)" = interface ]; then
+		uci set xlnetacc.general.network=wan
+		uci commit xlnetacc
+	fi
 fi
 
 uci -q batch <<-EOF >/dev/null
