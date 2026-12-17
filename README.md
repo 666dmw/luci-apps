@@ -2,11 +2,11 @@
 
 面向 OpenWrt / ImmortalWrt 的三个通用插件，支持整仓编译和单独引入。各插件独立运行，具体依赖见对应分支的 Makefile。
 
-| 插件 | 原版 | 定制内容 |
+| 插件 | 来源 | 主要功能 |
 | --- | --- | --- |
 | [迅雷快鸟](https://github.com/666dmw/luci-apps/tree/xlnetacc) | [sensec/luci-app-xlnetacc](https://github.com/sensec/luci-app-xlnetacc) | 基于 [Talesxx 的 PR #26](https://github.com/sensec/luci-app-xlnetacc/pull/26)，增加中文状态页、可选源地址路由、断线恢复和提速通知。 |
 | [网速测试](https://github.com/666dmw/luci-apps/tree/netspeedtest) | [muink/luci-app-netspeedtest](https://github.com/muink/luci-app-netspeedtest) | 保留网页测速和 iperf3，路由端测速可选出口和服务器，调整了架构识别和服务器列表。 |
-| [WAN 线路信息](https://github.com/666dmw/luci-apps/tree/waninfo) | 原 OP2 线路工具 | 自选两条 IPv4 线路、查看线路信息、分线路测速、应用 mwan3 主备方案和切换主线路。 |
+| [WAN 线路信息](https://github.com/666dmw/luci-apps/tree/waninfo) | 自研，适配 mwan3 | 自选两条 IPv4 线路、查看线路信息、分线路测速、应用 mwan3 主备方案和切换主线路。 |
 
 ## 加入编译
 
